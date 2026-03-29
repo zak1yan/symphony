@@ -1,11 +1,12 @@
 ---
 tracker:
   kind: github
-  owner: "openai"
-  repo: "symphony"
-  project_scope: "org"
-  project_number: 1
-  project_status_field: "Status"
+  api_key: $GITHUB_TOKEN
+  owner: $SYMPHONY_GH_OWNER
+  repo: $SYMPHONY_GH_REPO
+  project_scope: $SYMPHONY_GH_PROJECT_SCOPE
+  project_number: $SYMPHONY_GH_PROJECT_NUMBER
+  project_status_field: $SYMPHONY_GH_PROJECT_STATUS_FIELD
   active_states:
     - Todo
     - In Progress

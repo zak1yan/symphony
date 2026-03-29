@@ -260,6 +260,8 @@ defmodule SymphonyElixir.GitHub.Client do
   end
 
   @doc false
+  @spec decode_project_items_for_test(map(), nil | [String.t()]) ::
+          {:ok, [Issue.t()], map()} | {:error, term()}
   def decode_project_items_for_test(response, filter_ids \\ nil) do
     decode_project_items(response, filter_ids)
   end
@@ -417,24 +419,14 @@ defmodule SymphonyElixir.GitHub.Client do
           }
         }
       } ->
-    tracker = Config.settings!().tracker
+        tracker = Config.settings!().tracker
 
         case status_field(field_nodes, tracker.project_status_field) do
           {:ok, status_field} ->
-            wanted_ids = filter_ids && MapSet.new(filter_ids)
+            {:ok, issues, metadata} =
+              collect_project_issues(items, project_id, status_field, filter_ids)
 
-            {issues, metadata} =
-              Enum.reduce(items, {[], []}, fn item, {issues_acc, metadata_acc} ->
-                case normalize_project_issue(item, project_id, status_field, wanted_ids) do
-                  nil ->
-                    {issues_acc, metadata_acc}
-
-                  {issue, metadata} ->
-                    {[issue | issues_acc], [metadata | metadata_acc]}
-                end
-              end)
-
-            {:ok, Enum.reverse(issues), %{has_next_page: has_next_page == true, end_cursor: end_cursor}, Enum.reverse(metadata)}
+            {:ok, issues, %{has_next_page: has_next_page == true, end_cursor: end_cursor}, metadata}
 
           {:error, reason} ->
             {:error, reason}
@@ -463,6 +455,27 @@ defmodule SymphonyElixir.GitHub.Client do
   defp project_root_payload(%{"user" => payload}) when is_map(payload), do: payload
   defp project_root_payload(%{"organization" => payload}) when is_map(payload), do: payload
   defp project_root_payload(_data), do: nil
+
+  defp collect_project_issues(items, project_id, status_field, filter_ids) do
+    wanted_ids = filter_ids && MapSet.new(filter_ids)
+
+    {issues, metadata} =
+      Enum.reduce(items, {[], []}, fn item, {issues_acc, metadata_acc} ->
+        append_normalized_issue(item, project_id, status_field, wanted_ids, issues_acc, metadata_acc)
+      end)
+
+    {:ok, Enum.reverse(issues), Enum.reverse(metadata)}
+  end
+
+  defp append_normalized_issue(item, project_id, status_field, wanted_ids, issues_acc, metadata_acc) do
+    case normalize_project_issue(item, project_id, status_field, wanted_ids) do
+      nil ->
+        {issues_acc, metadata_acc}
+
+      {issue, metadata} ->
+        {[issue | issues_acc], [metadata | metadata_acc]}
+    end
+  end
 
   defp normalize_project_issue(item, project_id, status_field, wanted_ids) do
     with %{"content" => %{"__typename" => "Issue"} = content} <- item,
@@ -494,8 +507,12 @@ defmodule SymphonyElixir.GitHub.Client do
 
       {issue, metadata}
     else
-      false -> nil
-      nil -> nil
+      false ->
+        nil
+
+      nil ->
+        nil
+
       {:error, :missing_project_status} ->
         Logger.warning("Skipping GitHub Project item without status value item_id=#{inspect(item["id"])}")
         nil

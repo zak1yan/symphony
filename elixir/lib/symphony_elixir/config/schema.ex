@@ -295,6 +295,7 @@ defmodule SymphonyElixir.Config.Schema do
   def parse(config) when is_map(config) do
     config
     |> normalize_keys()
+    |> resolve_tracker_env_tokens()
     |> drop_nil_values()
     |> changeset()
     |> apply_action(:validate)
@@ -418,6 +419,36 @@ defmodule SymphonyElixir.Config.Schema do
 
   defp normalize_key(value) when is_atom(value), do: Atom.to_string(value)
   defp normalize_key(value), do: to_string(value)
+
+  defp resolve_tracker_env_tokens(%{"tracker" => tracker} = config) when is_map(tracker) do
+    Map.put(config, "tracker", resolve_tracker_env_map(tracker))
+  end
+
+  defp resolve_tracker_env_tokens(config), do: config
+
+  defp resolve_tracker_env_map(tracker) when is_map(tracker) do
+    Enum.reduce(tracker, %{}, fn {key, value}, acc ->
+      Map.put(acc, key, resolve_tracker_env_value(key, value))
+    end)
+  end
+
+  defp resolve_tracker_env_value(_key, value) when not is_binary(value), do: value
+
+  defp resolve_tracker_env_value(key, value)
+       when key in [
+              "api_key",
+              "project_slug",
+              "assignee",
+              "owner",
+              "repo",
+              "project_scope",
+              "project_status_field",
+              "project_number"
+            ] do
+    resolve_env_value(value, value)
+  end
+
+  defp resolve_tracker_env_value(_key, value), do: value
 
   defp drop_nil_values(value) when is_map(value) do
     Enum.reduce(value, %{}, fn {key, nested}, acc ->

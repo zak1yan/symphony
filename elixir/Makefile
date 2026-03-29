@@ -1,6 +1,6 @@
 .PHONY: help all setup deps build fmt fmt-check lint test coverage ci dialyzer e2e
 
-MIX ?= mix
+MIX ?= mise exec -- mix
 
 help:
 	@echo "Targets: setup, deps, fmt, fmt-check, lint, test, coverage, dialyzer, e2e, ci"

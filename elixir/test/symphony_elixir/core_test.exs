@@ -139,9 +139,12 @@ defmodule SymphonyElixir.CoreTest do
     tracker = Map.get(config, "tracker", %{})
     assert is_map(tracker)
     assert Map.get(tracker, "kind") == "github"
-    assert Map.get(tracker, "owner") == "openai"
-    assert Map.get(tracker, "repo") == "symphony"
-    assert is_integer(Map.get(tracker, "project_number"))
+    assert Map.get(tracker, "api_key") == "$GITHUB_TOKEN"
+    assert Map.get(tracker, "owner") == "$SYMPHONY_GH_OWNER"
+    assert Map.get(tracker, "repo") == "$SYMPHONY_GH_REPO"
+    assert Map.get(tracker, "project_scope") == "$SYMPHONY_GH_PROJECT_SCOPE"
+    assert Map.get(tracker, "project_number") == "$SYMPHONY_GH_PROJECT_NUMBER"
+    assert Map.get(tracker, "project_status_field") == "$SYMPHONY_GH_PROJECT_STATUS_FIELD"
     assert is_list(Map.get(tracker, "active_states"))
     assert is_list(Map.get(tracker, "terminal_states"))
 
@@ -233,6 +236,59 @@ defmodule SymphonyElixir.CoreTest do
     Workflow.set_workflow_file_path(app_workflow_path)
 
     assert Workflow.workflow_file_path() == app_workflow_path
+  end
+
+  test "workflow load reads sibling .env values without overriding existing env" do
+    workflow_root =
+      Path.join(System.tmp_dir!(), "symphony-dotenv-#{System.unique_integer([:positive])}")
+
+    workflow_path = Path.join(workflow_root, "WORKFLOW.md")
+    env_path = Path.join(workflow_root, ".env")
+    previous_repo = System.get_env("SYMPHONY_TEST_REPO")
+    previous_owner = System.get_env("SYMPHONY_TEST_OWNER")
+
+    on_exit(fn ->
+      restore_env("SYMPHONY_TEST_REPO", previous_repo)
+      restore_env("SYMPHONY_TEST_OWNER", previous_owner)
+      File.rm_rf(workflow_root)
+    end)
+
+    File.mkdir_p!(workflow_root)
+
+    File.write!(
+      workflow_path,
+      """
+      ---
+      tracker:
+        kind: github
+        api_key: token
+        owner: $SYMPHONY_TEST_OWNER
+        repo: $SYMPHONY_TEST_REPO
+        project_number: 2
+      ---
+      Prompt
+      """
+    )
+
+    File.write!(
+      env_path,
+      """
+      SYMPHONY_TEST_OWNER=dotenv-owner
+      export SYMPHONY_TEST_REPO=dotenv-repo
+      """
+    )
+
+    System.delete_env("SYMPHONY_TEST_OWNER")
+    System.delete_env("SYMPHONY_TEST_REPO")
+
+    assert {:ok, _workflow} = Workflow.load(workflow_path)
+    assert System.get_env("SYMPHONY_TEST_OWNER") == "dotenv-owner"
+    assert System.get_env("SYMPHONY_TEST_REPO") == "dotenv-repo"
+
+    System.put_env("SYMPHONY_TEST_REPO", "shell-repo")
+
+    assert {:ok, _workflow} = Workflow.load(workflow_path)
+    assert System.get_env("SYMPHONY_TEST_REPO") == "shell-repo"
   end
 
   test "workflow load accepts prompt-only files without front matter" do

@@ -3,6 +3,7 @@ defmodule SymphonyElixir.Workflow do
   Loads workflow configuration and prompt from WORKFLOW.md.
   """
 
+  alias SymphonyElixir.Dotenv
   alias SymphonyElixir.WorkflowStore
 
   @workflow_file_name "WORKFLOW.md"
@@ -51,12 +52,14 @@ defmodule SymphonyElixir.Workflow do
 
   @spec load(Path.t()) :: {:ok, loaded_workflow()} | {:error, term()}
   def load(path) when is_binary(path) do
-    case File.read(path) do
-      {:ok, content} ->
-        parse(content)
+    with :ok <- Dotenv.load_for_workflow(path) do
+      case File.read(path) do
+        {:ok, content} ->
+          parse(content)
 
-      {:error, reason} ->
-        {:error, {:missing_workflow_file, path, reason}}
+        {:error, reason} ->
+          {:error, {:missing_workflow_file, path, reason}}
+      end
     end
   end
 
