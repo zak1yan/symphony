@@ -6,6 +6,7 @@ defmodule SymphonyElixir.WorkflowStore do
   use GenServer
   require Logger
 
+  alias SymphonyElixir.Dotenv
   alias SymphonyElixir.Workflow
 
   @poll_interval_ms 1_000
@@ -141,9 +142,27 @@ defmodule SymphonyElixir.WorkflowStore do
   defp current_stamp(path) when is_binary(path) do
     with {:ok, stat} <- File.stat(path, time: :posix),
          {:ok, content} <- File.read(path) do
-      {:ok, {stat.mtime, stat.size, :erlang.phash2(content)}}
+      {:ok, {stat.mtime, stat.size, :erlang.phash2(content), env_stamp(path)}}
     else
       {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp env_stamp(path) when is_binary(path) do
+    env_path = Dotenv.env_file_path(path)
+
+    case File.stat(env_path, time: :posix) do
+      {:ok, stat} ->
+        case File.read(env_path) do
+          {:ok, content} -> {:present, stat.mtime, stat.size, :erlang.phash2(content)}
+          {:error, reason} -> {:read_error, reason}
+        end
+
+      {:error, :enoent} ->
+        :missing
+
+      {:error, reason} ->
+        {:stat_error, reason}
     end
   end
 

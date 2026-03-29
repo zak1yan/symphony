@@ -181,6 +181,33 @@ defmodule SymphonyElixir.ExtensionsTest do
     WorkflowStore.force_reload()
   end
 
+  test "workflow store reloads when sibling .env changes" do
+    ensure_workflow_store_running()
+    workflow_path = Workflow.workflow_file_path()
+    workflow_root = Path.dirname(workflow_path)
+    env_path = Path.join(workflow_root, ".env")
+    previous_dotenv = System.get_env("SYMPHONY_ENVSTAMP_TEST")
+
+    on_exit(fn ->
+      restore_env("SYMPHONY_ENVSTAMP_TEST", previous_dotenv)
+      File.rm(env_path)
+    end)
+
+    System.delete_env("SYMPHONY_ENVSTAMP_TEST")
+    File.write!(env_path, "SYMPHONY_ENVSTAMP_TEST=first\n")
+
+    assert :ok = WorkflowStore.force_reload()
+    assert System.get_env("SYMPHONY_ENVSTAMP_TEST") == "first"
+
+    System.delete_env("SYMPHONY_ENVSTAMP_TEST")
+    File.write!(env_path, "SYMPHONY_ENVSTAMP_TEST=second\n")
+    send(WorkflowStore, :poll)
+
+    assert_eventually(fn ->
+      System.get_env("SYMPHONY_ENVSTAMP_TEST") == "second"
+    end)
+  end
+
   test "tracker delegates to memory and linear adapters" do
     issue = %Issue{id: "issue-1", identifier: "MT-1", state: "In Progress"}
     Application.put_env(:symphony_elixir, :memory_tracker_issues, [issue, %{id: "ignored"}])

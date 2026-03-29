@@ -50,6 +50,11 @@ defmodule SymphonyElixir.Config.Schema do
       field(:api_key, :string)
       field(:project_slug, :string)
       field(:assignee, :string)
+      field(:owner, :string)
+      field(:repo, :string)
+      field(:project_number, :integer)
+      field(:project_scope, :string, default: "org")
+      field(:project_status_field, :string, default: "Status")
       field(:active_states, {:array, :string}, default: ["Todo", "In Progress"])
       field(:terminal_states, {:array, :string}, default: ["Closed", "Cancelled", "Canceled", "Duplicate", "Done"])
     end
@@ -59,7 +64,20 @@ defmodule SymphonyElixir.Config.Schema do
       schema
       |> cast(
         attrs,
-        [:kind, :endpoint, :api_key, :project_slug, :assignee, :active_states, :terminal_states],
+        [
+          :kind,
+          :endpoint,
+          :api_key,
+          :project_slug,
+          :assignee,
+          :owner,
+          :repo,
+          :project_number,
+          :project_scope,
+          :project_status_field,
+          :active_states,
+          :terminal_states
+        ],
         empty_values: []
       )
     end
@@ -277,6 +295,7 @@ defmodule SymphonyElixir.Config.Schema do
   def parse(config) when is_map(config) do
     config
     |> normalize_keys()
+    |> resolve_tracker_env_tokens()
     |> drop_nil_values()
     |> changeset()
     |> apply_action(:validate)
@@ -368,7 +387,7 @@ defmodule SymphonyElixir.Config.Schema do
   defp finalize_settings(settings) do
     tracker = %{
       settings.tracker
-      | api_key: resolve_secret_setting(settings.tracker.api_key, System.get_env("LINEAR_API_KEY")),
+      | api_key: resolve_secret_setting(settings.tracker.api_key, tracker_api_key_fallback(settings.tracker.kind)),
         assignee: resolve_secret_setting(settings.tracker.assignee, System.get_env("LINEAR_ASSIGNEE"))
     }
 
@@ -400,6 +419,36 @@ defmodule SymphonyElixir.Config.Schema do
 
   defp normalize_key(value) when is_atom(value), do: Atom.to_string(value)
   defp normalize_key(value), do: to_string(value)
+
+  defp resolve_tracker_env_tokens(%{"tracker" => tracker} = config) when is_map(tracker) do
+    Map.put(config, "tracker", resolve_tracker_env_map(tracker))
+  end
+
+  defp resolve_tracker_env_tokens(config), do: config
+
+  defp resolve_tracker_env_map(tracker) when is_map(tracker) do
+    Enum.reduce(tracker, %{}, fn {key, value}, acc ->
+      Map.put(acc, key, resolve_tracker_env_value(key, value))
+    end)
+  end
+
+  defp resolve_tracker_env_value(_key, value) when not is_binary(value), do: value
+
+  defp resolve_tracker_env_value(key, value)
+       when key in [
+              "api_key",
+              "project_slug",
+              "assignee",
+              "owner",
+              "repo",
+              "project_scope",
+              "project_status_field",
+              "project_number"
+            ] do
+    resolve_env_value(value, value)
+  end
+
+  defp resolve_tracker_env_value(_key, value), do: value
 
   defp drop_nil_values(value) when is_map(value) do
     Enum.reduce(value, %{}, fn {key, nested}, acc ->
@@ -478,6 +527,9 @@ defmodule SymphonyElixir.Config.Schema do
   end
 
   defp normalize_secret_value(_value), do: nil
+
+  defp tracker_api_key_fallback("github"), do: System.get_env("GITHUB_TOKEN")
+  defp tracker_api_key_fallback(_kind), do: System.get_env("LINEAR_API_KEY")
 
   defp default_turn_sandbox_policy(workspace) do
     %{
